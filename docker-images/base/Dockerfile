@@ -16,8 +16,13 @@ LABEL name='base' \
 
 USER root
 
-RUN microdnf update -y \
-    && microdnf --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install -y java-${JAVA_VERSION}-openjdk-headless openssl shadow-utils wget make tar gzip autoconf automake libtool gcc\
+# Red Hat OpenJDK 21.0.13.1.2 includes the fix for CVE-2026-114938.
+RUN java_package="java-${JAVA_VERSION}-openjdk-headless" \
+    && if [ "${JAVA_VERSION}" = 21 ]; then \
+        java_package="${java_package} >= 1:21.0.13.1.2-1.2.el9"; \
+    fi \
+    && microdnf update -y \
+    && microdnf --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install -y "${java_package}" openssl shadow-utils wget make tar gzip autoconf automake libtool gcc \
     && microdnf reinstall -y tzdata \
     && microdnf clean all -y
 

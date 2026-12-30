@@ -3,7 +3,7 @@
 # AutoMQ Strimzi Build Script
 # Usage: build-automq-strimzi.sh <AUTOMQ_VERSION> <AUTOMQ_URL> <KAFKA_VERSION> <DOCKER_ORG> <PROJECT_NAME>
 
-set -eo pipefail
+set -e
 
 ROOT_DIR=$(pwd)
 
@@ -21,28 +21,25 @@ export DOCKER_ORG="$DOCKER_ORG"
 export DOCKER_TAG="${AUTOMQ_VERSION}-strimzi"
 export PROJECT_NAME="$PROJECT_NAME"
 
+KAFKA_URL="https://archive\.apache\.org/dist/kafka/${KAFKA_VERSION}/kafka_2\.13-${KAFKA_VERSION}\.tgz"
+
 echo "Updating Strimzi Configuration..."
 
-export KAFKA_VERSION AUTOMQ_URL
-if ! yq eval -e '.[] | select(.version == strenv(KAFKA_VERSION))' kafka-versions.yaml >/dev/null; then
-    echo "Unknown Kafka version: $KAFKA_VERSION in kafka-versions.yaml" >&2
-    exit 1
-fi
-
-AUTOMQ_CHECKSUM=$(curl -fsSL "$AUTOMQ_URL" | sha512sum | cut -d' ' -f1)
-export AUTOMQ_CHECKSUM
-
-# Only build the requested AutoMQ distribution.
-yq eval -i '
-    .[].supported = false |
-    .[].default = false |
-    (.[] | select(.version == strenv(KAFKA_VERSION))) |= (
-        .url = strenv(AUTOMQ_URL) |
-        .checksum = strenv(AUTOMQ_CHECKSUM) |
-        .supported = true |
-        .default = true
-    )
-' kafka-versions.yaml
+AUTOMQ_CHECKSUM=$(curl -L "$AUTOMQ_URL" | sha512sum | cut -d' ' -f1)
+ORIGINAL_CHECKSUM=$(grep -A 4 "version: ${KAFKA_VERSION}" kafka-versions.yaml | grep "checksum:" | awk '{print $2}')
+# replace kafka url to automq
+sed -i "s|${KAFKA_URL}|${AUTOMQ_URL}|" kafka-versions.yaml
+sed -i "s|${ORIGINAL_CHECKSUM}|${AUTOMQ_CHECKSUM}|" kafka-versions.yaml
+# set target version as default
+sed -i "/- version: ${KAFKA_VERSION}/,/^- version:/ { /default: false/c\\  default: true
+}" kafka-versions.yaml
+sed -i '/- version: 4\.0\.0/,$ { s/default: true/default: false/; }' kafka-versions.yaml
+# exclude other versions to speed up building
+sed -i '/- version: 3\.9\.0/,/^- version:/ { s/supported: true/supported: false/; }' kafka-versions.yaml
+sed -i '/- version: 3\.9\.1/,/^- version:/ { s/supported: true/supported: false/; }' kafka-versions.yaml
+sed -i '/- version: 4\.0\.0/,$ { s/supported: true/supported: false/; }' kafka-versions.yaml
+# re-enable the target version
+sed -i "/- version: ${KAFKA_VERSION}/,/^- version:/ { s/supported: false/supported: true/; }" kafka-versions.yaml
 
 echo "Preparing Strimzi Image Environment..."
 
